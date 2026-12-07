@@ -9,15 +9,20 @@ MultiAudio uses the existing **VB-Audio VB-CABLE** virtual audio driver rather t
 1. Install VB-CABLE from https://vb-audio.com/Cable/ and restart Windows.
 2. Set **CABLE Input** as the Windows default playback device (or route individual applications to it).
 3. MultiAudio captures **CABLE Output** as its virtual input.
-4. Select any active Windows playback endpoints (Realtek/AUX, USB, HDMI/DisplayPort, Bluetooth, docks, or virtual outputs).
-5. Start routing to send the captured audio to all selected outputs.
+4. Select playback endpoints and start routing to send audio to all selected outputs.
 
-VB-CABLE is a third-party donationware driver. It is not bundled with this repository. See the VB-Audio licensing page for its terms: https://vb-audio.com/Services/licensing.htm.
+VB-CABLE is a third-party donationware driver. It is not bundled with this repository. See https://vb-audio.com/Services/licensing.htm for its terms.
+
+## Device list
+
+- By default, common software endpoints are hidden from the Hardware Out list. This keeps the list focused on physical devices such as JBL Stereo, JBL Hands-Free, Realtek, USB and HDMI outputs.
+- Enable **Show virtual devices** to also display Voicemeeter, VB-CABLE and other software endpoints.
+- Filtering is name-based for known virtual-driver names; it is not a definitive hardware authenticity test.
 
 ## Current implementation
 
 - Rust/egui desktop mixer UI.
-- Enumerates active Windows playback endpoints through CPAL.
+- Enumerates Windows playback endpoints through CPAL.
 - Detects the VB-CABLE recording endpoint.
 - Captures stereo 32-bit float audio from CABLE Output.
 - Fans audio out to multiple selected playback devices using bounded per-output queues.
@@ -27,12 +32,12 @@ VB-CABLE is a third-party donationware driver. It is not bundled with this repos
 
 ## Current audio-engine limitations
 
-This is an initial functional routing engine, not yet a full Voicemeeter replacement.
+This is an initial routing engine, not yet a full Voicemeeter replacement.
 
-- For this version, CABLE Output and selected outputs must expose 32-bit float audio and use the same sample rate. If they do not, configure their Windows Sound > Properties > Advanced formats to a common rate (usually 48000 Hz).
+- CABLE Output and selected outputs currently need 32-bit float audio and the same sample rate. Configure their Windows Sound > Properties > Advanced formats to a common rate (usually 48000 Hz).
 - Queue underruns can occur if a device is heavily loaded or has high latency.
-- Delay is a start offset only. Adaptive clock drift correction, per-device acoustic latency measurement, resampling, and automatic Bluetooth latency calibration are not implemented yet.
-- Audio is duplicated to the selected outputs; advanced bus routing, EQ, compressor, mono/stereo buttons, and level meters are future work.
+- Delay is a start offset only. Adaptive clock drift correction, per-device acoustic latency measurement, resampling, and automatic Bluetooth latency calibration are not implemented.
+- Advanced bus routing, EQ, compressor, mono/stereo controls and live level meters are future work.
 - The VB-CABLE driver must be installed separately by the user.
 
 ## Build on Windows
