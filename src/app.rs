@@ -14,6 +14,15 @@ impl Default for MultiAudioApp {
     fn default() -> Self {
         let mut engine = AudioEngine::default();
         let error = engine.refresh_devices(true).err().map(|e| e.to_string());
+        // First-run defaults: select physical playback devices, but never route
+        // back into VB-CABLE/Voicemeeter or the low-quality Bluetooth hands-free profile.
+        for device in engine.devices_mut() {
+            let name = device.name.to_lowercase();
+            let virtual_endpoint = ["voicemeeter", "vb-audio", "vb audio", "cable input", "cable output", "virtual audio"]
+                .iter().any(|marker| name.contains(marker));
+            let hands_free = name.contains("hands-free") || name.contains("hands free") || name.contains("headset microphone");
+            device.selected = !virtual_endpoint && !hands_free;
+        }
         let inputs = engine.input_devices();
         let selected_input = inputs.iter()
             .find(|name| name.to_lowercase().contains("cable output"))
@@ -57,7 +66,7 @@ impl eframe::App for MultiAudioApp {
                             ui.selectable_value(&mut self.selected_input, name.clone(), name);
                         }
                     });
-                ui.label(egui::RichText::new("VB-CABLE / Voicemeeter / microphone").small().weak());
+                ui.label(egui::RichText::new("For system audio: Windows output = CABLE Input; capture here = CABLE Output.").small().weak());
             });
             ui.separator();
             ui.vertical(|ui| {
