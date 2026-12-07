@@ -7,13 +7,24 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
-#[derive(Default)]
 pub struct AudioEngine {
     status: AudioStatus,
     devices: Vec<AudioDevice>,
     capture_stream: Option<Stream>,
     output_streams: Vec<Stream>,
     master_volume: Arc<AtomicU32>,
+}
+
+impl Default for AudioEngine {
+    fn default() -> Self {
+        Self {
+            status: AudioStatus::default(),
+            devices: Vec::new(),
+            capture_stream: None,
+            output_streams: Vec::new(),
+            master_volume: Arc::new(AtomicU32::new(1.0f32.to_bits())),
+        }
+    }
 }
 
 impl AudioEngine {
