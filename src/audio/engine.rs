@@ -57,7 +57,7 @@ impl AudioEngine {
         #[cfg(windows)]
         {
             let host = cpal::default_host();
-            let default_name = host.default_output_device().and_then(|d| d.name().ok());
+            let default_name = host.default_output_device().and_then(|d| d.description().ok().map(|desc| desc.name().to_owned()));
             let mut found = Vec::new();
             for (index, device) in host.output_devices()?.enumerate() {
                 let name = device.description().map(|desc| desc.name().to_owned()).unwrap_or_else(|_| "Unknown Windows output".into());
@@ -117,7 +117,7 @@ impl AudioEngine {
             if input_config.channels == 0 || input_config.channels > 2 {
                 return Err(anyhow!("'{}' must be configured for mono or stereo.", input_name));
             }
-            let input_rate = input_config.sample_rate.0;
+            let input_rate = input_config.sample_rate;
 
             let mut senders: Vec<Sender<Vec<[f32; 2]>>> = Vec::new();
             let mut output_streams = Vec::new();
@@ -133,7 +133,7 @@ impl AudioEngine {
                 }
                 let config = supported.config();
                 if config.channels == 0 { return Err(anyhow!("'{}' reports an invalid channel count.", selected_device.name)); }
-                let output_rate = config.sample_rate.0;
+                let output_rate = config.sample_rate;
                 if input_rate != output_rate {
                     rate_notes.push(format!("{}: {}→{} Hz", selected_device.name, input_rate, output_rate));
                 }
