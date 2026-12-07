@@ -91,7 +91,7 @@ impl eframe::App for MultiAudioApp {
                             ui.set_max_width(150.0);
                             ui.vertical_centered(|ui| {
                                 ui.checkbox(&mut device.selected, format!("A{}", index + 1));
-                                ui.add(egui::Label::new(egui::RichText::new(&device.name).strong()).wrap());
+                                ui.add(egui::Label::new(egui::RichText::new(&device.name).strong()).wrap(true));
                                 ui.label(egui::RichText::new(&device.device_type).small().weak());
                                 if device.is_default {
                                     ui.label(egui::RichText::new("DEFAULT").small().color(egui::Color32::LIGHT_GREEN));
