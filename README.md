@@ -1,11 +1,29 @@
 # MultiAudio
 
-A small Windows 10 desktop app that sends one audio file to several selected playback devices at once (for example, wired AUX speakers and a Bluetooth speaker).
+Rust-based Windows 10/11 desktop application scaffold for routing the Windows system mix to multiple audio output devices.
 
-## Run
+## Current status
 
-1. Install the .NET 8 SDK on Windows.
-2. Open `MultiAudio.csproj` in Visual Studio, or run `dotnet run` from this directory.
-3. Check the output devices to use, choose an audio file, and press **Play**.
+The Rust GUI and output-device enumeration are implemented. System-wide audio routing and true synchronization are not yet implemented. The Start action intentionally reports this limitation rather than pretending that simultaneous playback calls provide synchronization.
 
-The app uses NAudio and Windows shared-mode audio output. Audio is copied to each selected device from one decoded stream, so playback starts together as closely as Windows allows. Bluetooth and other devices have different hardware/driver latency and clock rates, so this is not guaranteed to be sample-accurate synchronization; a small audible offset may remain, and may vary by device. This is a basic local-file playback prototype, not a system-wide audio router.
+Required next audio-engine stages:
+
+- WASAPI loopback capture of the Windows shared audio mix.
+- One WASAPI render client and bounded PCM queue per selected endpoint.
+- A common timestamped playback timeline.
+- IAudioClock position tracking and adaptive drift correction.
+- Per-device latency calibration. Driver-reported latency is not an acoustic measurement.
+- Device removal/reconnect recovery and independent volume.
+
+## Build on Windows
+
+Install Rust stable from https://rustup.rs/ and Visual Studio Build Tools with the C++ workload.
+
+```powershell
+cargo check
+cargo test
+cargo run
+cargo build --release
+```
+
+Every push to main runs a Windows x64 build and uploads MultiAudio.exe as an Actions artifact. Pushing a version tag such as v0.1.0 publishes a GitHub Release.

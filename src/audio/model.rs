@@ -1,0 +1,15 @@
+#[derive(Clone, Debug)]
+pub struct AudioDevice {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+    pub selected: bool,
+    pub volume: f32,
+    pub manual_delay_ms: i32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct AudioStatus {
+    pub running: bool,
+    pub message: String,
+}
