@@ -6,19 +6,26 @@ pub struct MultiAudioApp {
     engine: AudioEngine,
     error: Option<String>,
     show_virtual_devices: bool,
+    selected_input: String,
 }
 
 impl Default for MultiAudioApp {
     fn default() -> Self {
         let mut engine = AudioEngine::default();
-        let error = engine.refresh_devices(false).err().map(|e| e.to_string());
-        Self { engine, error, show_virtual_devices: false }
+        // Show physical and virtual endpoints from the first launch.
+        let error = engine.refresh_devices(true).err().map(|e| e.to_string());
+        let inputs = engine.input_devices();
+        let selected_input = inputs.iter()
+            .find(|name| name.to_lowercase().contains("cable output"))
+            .or_else(|| inputs.iter().find(|name| name.to_lowercase().contains("voicemeeter")))
+            .or_else(|| inputs.first())
+            .cloned().unwrap_or_default();
+        Self { engine, error, show_virtual_devices: true, selected_input }
     }
 }
 
 impl eframe::App for MultiAudioApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let cable_ready = self.engine.cable_available();
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("MultiAudio");
@@ -26,30 +33,31 @@ impl eframe::App for MultiAudioApp {
                 ui.label("Virtual audio mixer");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("↻ Refresh").clicked() {
-                        self.error = self.engine.refresh_devices(self.show_virtual_devices).err().map(|e| e.to_string());
+                        self.error = self.engine.refresh_devices(!self.hide_virtual_devices()).err().map(|e| e.to_string());
+                        let inputs = self.engine.input_devices();
+                        if !inputs.contains(&self.selected_input) {
+                            self.selected_input = inputs.first().cloned().unwrap_or_default();
+                        }
                     }
                 });
             });
         });
 
         egui::CentralPanel::default().show(ctx, |ui| {
+            ui.heading("VIRTUAL INPUT");
             ui.horizontal(|ui| {
-                ui.label("VIRTUAL INPUT");
-                ui.separator();
-                if cable_ready {
-                    ui.colored_label(egui::Color32::LIGHT_GREEN, "● VB-CABLE detected");
-                } else {
-                    ui.colored_label(egui::Color32::LIGHT_RED, "● VB-CABLE not detected");
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.hyperlink_to("Get VB-CABLE driver", "https://vb-audio.com/Cable/");
-                });
+                ui.label("Capture from:");
+                let inputs = self.engine.input_devices();
+                egui::ComboBox::from_id_source("audio_input_select")
+                    .width(300.0)
+                    .selected_text(if self.selected_input.is_empty() { "Select recording / virtual input..." } else { &self.selected_input })
+                    .show_ui(ui, |ui| {
+                        for name in &inputs {
+                            ui.selectable_value(&mut self.selected_input, name.clone(), name);
+                        }
+                    });
             });
-            ui.label(egui::RichText::new("Set Windows default playback to 'CABLE Input'. MultiAudio captures 'CABLE Output' and distributes it to selected hardware outputs.").small().weak());
-            if !cable_ready {
-                ui.add_space(6.0);
-                ui.colored_label(egui::Color32::YELLOW, "Install VB-CABLE, restart Windows, then click Refresh. No custom/test-signed driver is required.");
-            }
+            ui.label(egui::RichText::new("Choose any Windows recording endpoint: VB-CABLE, Voicemeeter virtual inputs/outputs, microphone or another available capture device.").small().weak());
             ui.separator();
 
             ui.horizontal(|ui| {
@@ -91,8 +99,8 @@ impl eframe::App for MultiAudioApp {
 
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.add_enabled(cable_ready && !self.engine.status().running, egui::Button::new("▶ Start routing")).clicked() {
-                    self.error = self.engine.start().err().map(|e| e.to_string());
+                if ui.add_enabled(!self.selected_input.is_empty() && !self.engine.status().running, egui::Button::new("▶ Start routing")).clicked() {
+                    self.error = self.engine.start(&self.selected_input).err().map(|e| e.to_string());
                 }
                 if ui.add_enabled(self.engine.status().running, egui::Button::new("■ Stop")).clicked() {
                     self.engine.stop();
@@ -105,7 +113,11 @@ impl eframe::App for MultiAudioApp {
                 ui.colored_label(egui::Color32::LIGHT_RED, error);
             }
             ui.add_space(4.0);
-            ui.label(egui::RichText::new("Virtual endpoints are hidden by default so this list focuses on physical playback devices. Enable 'Show virtual devices' to include Voicemeeter, VB-CABLE and other software endpoints. Initial routing requires matching sample rates and 32-bit float formats; adaptive clock-drift correction and automatic latency calibration are not implemented yet.").small().weak());
+            ui.label(egui::RichText::new("All detected playback endpoints, including Voicemeeter and VB-CABLE, can be selected as outputs. Choose the recording endpoint above as the source. Audio endpoints currently need compatible 32-bit float formats and matching sample rates; adaptive clock-drift correction and automatic latency calibration are not implemented yet.").small().weak());
         });
     }
+}
+
+impl MultiAudioApp {
+    fn hide_virtual_devices(&self) -> bool { !self.show_virtual_devices }
 }
