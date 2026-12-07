@@ -1,44 +1,36 @@
 # MultiAudio
 
-A Rust desktop audio mixer for Windows 10/11, designed around a Voicemeeter-style virtual input and multiple hardware outputs.
+A Rust desktop audio mixer for Windows 10/11, designed around a Voicemeeter-style virtual input and multiple playback outputs.
 
-## How it works
+## Select your own devices
 
-MultiAudio uses the existing **VB-Audio VB-CABLE** virtual audio driver rather than installing a custom kernel driver.
+MultiAudio does not require VB-CABLE specifically.
 
-1. Install VB-CABLE from https://vb-audio.com/Cable/ and restart Windows.
-2. Set **CABLE Input** as the Windows default playback device (or route individual applications to it).
-3. MultiAudio captures **CABLE Output** as its virtual input.
-4. Select playback endpoints and start routing to send audio to all selected outputs.
+- **Capture from** lists all Windows recording endpoints, including VB-CABLE, Voicemeeter virtual recording endpoints, microphones and other available inputs.
+- **Hardware Out** lists Windows playback endpoints, including physical devices and virtual playback endpoints such as Voicemeeter In 5 and Voicemeeter Input.
+- **Show virtual devices** controls whether recognized virtual endpoints are included in the output list. It is enabled by default.
+- Select one or more outputs, adjust gain/delay, then start routing.
 
-VB-CABLE is a third-party donationware driver. It is not bundled with this repository. See https://vb-audio.com/Services/licensing.htm for its terms.
-
-## Device list
-
-- By default, common software endpoints are hidden from the Hardware Out list. This keeps the list focused on physical devices such as JBL Stereo, JBL Hands-Free, Realtek, USB and HDMI outputs.
-- Enable **Show virtual devices** to also display Voicemeeter, VB-CABLE and other software endpoints.
-- Filtering is name-based for known virtual-driver names; it is not a definitive hardware authenticity test.
+The app tries to preselect CABLE Output, then a Voicemeeter input/capture endpoint, then the first available recording device. You can change this selection at any time.
 
 ## Current implementation
 
 - Rust/egui desktop mixer UI.
-- Enumerates Windows playback endpoints through CPAL.
-- Detects the VB-CABLE recording endpoint.
-- Captures stereo 32-bit float audio from CABLE Output.
-- Fans audio out to multiple selected playback devices using bounded per-output queues.
-- Independent live gain controls.
-- Per-output positive start delay (applied when routing starts).
-- Start/stop routing controls and useful format/device error messages.
+- Enumerates Windows playback and recording endpoints through CPAL.
+- Selectable recording source; no fixed dependency on VB-CABLE.
+- Multi-output audio fanout with bounded per-output queues.
+- Independent live gain controls and per-output start delay.
+- Start/stop routing controls and device/format error messages.
 
 ## Current audio-engine limitations
 
 This is an initial routing engine, not yet a full Voicemeeter replacement.
 
-- CABLE Output and selected outputs currently need 32-bit float audio and the same sample rate. Configure their Windows Sound > Properties > Advanced formats to a common rate (usually 48000 Hz).
+- Selected capture and playback endpoints currently need 32-bit float audio and matching sample rates. Configure Windows Sound > Properties > Advanced to use a common format (often 48000 Hz).
+- Some driver endpoints may not expose a compatible format through CPAL. Choose another endpoint if that happens.
 - Queue underruns can occur if a device is heavily loaded or has high latency.
 - Delay is a start offset only. Adaptive clock drift correction, per-device acoustic latency measurement, resampling, and automatic Bluetooth latency calibration are not implemented.
 - Advanced bus routing, EQ, compressor, mono/stereo controls and live level meters are future work.
-- The VB-CABLE driver must be installed separately by the user.
 
 ## Build on Windows
 
