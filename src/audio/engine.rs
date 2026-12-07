@@ -18,16 +18,15 @@ impl AudioEngine {
     pub fn status(&self) -> &AudioStatus { &self.status }
     pub fn devices_mut(&mut self) -> &mut [AudioDevice] { &mut self.devices }
 
-    pub fn cable_available(&self) -> bool {
+    pub fn input_devices(&self) -> Vec<String> {
         #[cfg(windows)]
         {
-            return cpal::default_host().input_devices().map(|devices| {
-                devices.filter_map(|d| d.name().ok())
-                    .any(|name| name.to_lowercase().contains("cable output"))
-            }).unwrap_or(false);
+            return cpal::default_host().input_devices().map(|items| {
+                items.filter_map(|d| d.name().ok()).collect()
+            }).unwrap_or_default();
         }
         #[cfg(not(windows))]
-        false
+        Vec::new()
     }
 
     fn is_virtual_endpoint(name: &str) -> bool {
@@ -37,7 +36,6 @@ impl AudioEngine {
             .iter().any(|marker| name.contains(marker))
     }
 
-    /// Hide common software mixer/cable endpoints unless explicitly requested.
     pub fn refresh_devices(&mut self, show_virtual: bool) -> Result<()> {
         #[cfg(windows)]
         {
@@ -49,7 +47,9 @@ impl AudioEngine {
                 if !show_virtual && Self::is_virtual_endpoint(&name) { continue; }
                 let id = format!("{index}:{name}");
                 let lower = name.to_lowercase();
-                let device_type = if lower.contains("bluetooth") || lower.contains("jbl") {
+                let device_type = if Self::is_virtual_endpoint(&name) {
+                    "Virtual audio endpoint"
+                } else if lower.contains("bluetooth") || lower.contains("jbl") {
                     "Bluetooth"
                 } else if lower.contains("hdmi") || lower.contains("displayport") || lower.contains("monitor") {
                     "HDMI / DisplayPort"
@@ -77,26 +77,28 @@ impl AudioEngine {
         }
     }
 
-    pub fn start(&mut self) -> Result<()> {
+    pub fn start(&mut self, input_name: &str) -> Result<()> {
         self.stop();
         #[cfg(windows)]
         {
             let selected: Vec<AudioDevice> = self.devices.iter().filter(|d| d.selected).cloned().collect();
-            if selected.is_empty() { return Err(anyhow!("Select at least one hardware output.")); }
+            if selected.is_empty() { return Err(anyhow!("Select at least one output device.")); }
+            if input_name.trim().is_empty() { return Err(anyhow!("Select an audio input device.")); }
 
             let host = cpal::default_host();
             let capture_device = host.input_devices()
                 .context("Could not enumerate Windows recording devices")?
-                .find(|d| d.name().map(|n| n.to_lowercase().contains("cable output")).unwrap_or(false))
-                .ok_or_else(|| anyhow!("VB-CABLE was not found. Install VB-CABLE, reboot Windows, then click Refresh devices. MultiAudio needs the 'CABLE Output' recording endpoint."))?;
+                .find(|d| d.name().map(|n| n == input_name).unwrap_or(false))
+                .ok_or_else(|| anyhow!("Input device '{}' was not found. Refresh devices and select it again.", input_name))?;
 
-            let input_supported = capture_device.default_input_config().context("Could not read CABLE Output format")?;
+            let input_supported = capture_device.default_input_config()
+                .context("Could not read input format")?;
             if input_supported.sample_format() != SampleFormat::F32 {
-                return Err(anyhow!("CABLE Output must expose 32-bit float audio. Open Windows Sound > Recording > CABLE Output > Advanced and select a supported format."));
+                return Err(anyhow!("'{}' does not expose 32-bit float input. Select another input or change its Windows Advanced format.", input_name));
             }
             let input_config = input_supported.config();
             if input_config.channels == 0 || input_config.channels > 2 {
-                return Err(anyhow!("CABLE Output must be configured for mono or stereo."));
+                return Err(anyhow!("'{}' must be configured for mono or stereo.", input_name));
             }
             let sample_rate = input_config.sample_rate.0;
 
@@ -111,7 +113,7 @@ impl AudioEngine {
                 }
                 let config = supported.config();
                 if config.sample_rate.0 != sample_rate {
-                    return Err(anyhow!("Sample-rate mismatch: CABLE Output is {} Hz but '{}' is {} Hz. Set these devices to a common format (try 48000 Hz) in Windows Sound > Properties > Advanced.", sample_rate, selected_device.name, config.sample_rate.0));
+                    return Err(anyhow!("Sample-rate mismatch: input '{}' is {} Hz but output '{}' is {} Hz. Set both to a common format in Windows Sound > Properties > Advanced.", input_name, sample_rate, selected_device.name, config.sample_rate.0));
                 }
                 if config.channels == 0 { return Err(anyhow!("'{}' reports an invalid channel count.", selected_device.name)); }
 
@@ -153,17 +155,20 @@ impl AudioEngine {
                     for sender in &senders { let _ = sender.try_send(stereo.clone()); }
                 },
                 |error| eprintln!("MultiAudio capture stream error: {error}"), None)
-                .context("Could not open VB-CABLE CABLE Output capture stream")?;
-            capture.play().context("Could not start VB-CABLE capture stream")?;
+                .with_context(|| format!("Could not open input '{}'", input_name))?;
+            capture.play().with_context(|| format!("Could not start input '{}'", input_name))?;
 
             self.output_streams = output_streams;
             self.capture_stream = Some(capture);
             self.status.running = true;
-            self.status.message = format!("Routing Windows audio to {} output(s) through VB-CABLE.", self.output_streams.len());
+            self.status.message = format!("Routing '{}' to {} output(s).", input_name, self.output_streams.len());
             Ok(())
         }
         #[cfg(not(windows))]
-        { Err(anyhow!("MultiAudio currently supports Windows 10/11.")) }
+        {
+            let _ = input_name;
+            Err(anyhow!("MultiAudio currently supports Windows 10/11."))
+        }
     }
 
     pub fn stop(&mut self) {
