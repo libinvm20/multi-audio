@@ -79,7 +79,7 @@ impl AudioEngine {
                 found.push(AudioDevice {
                     is_default: default_name.as_deref() == Some(name.as_str()),
                     id, name, selected: false, volume: 1.0,
-                    volume_bits: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1.0f32.to_bits())),
+                    volume_bits: Arc::new(AtomicU32::new(1.0f32.to_bits())),
                     manual_delay_ms: 0, device_type,
                 });
             }
@@ -117,31 +117,36 @@ impl AudioEngine {
             if input_config.channels == 0 || input_config.channels > 2 {
                 return Err(anyhow!("'{}' must be configured for mono or stereo.", input_name));
             }
-            let sample_rate = input_config.sample_rate.0;
+            let input_rate = input_config.sample_rate.0;
 
-            let mut senders: Vec<Sender<Vec<f32>>> = Vec::new();
+            let mut senders: Vec<Sender<Vec<[f32; 2]>>> = Vec::new();
             let mut output_streams = Vec::new();
+            let mut rate_notes = Vec::new();
+
             for selected_device in selected {
                 let device = host.output_devices()?.find(|d| d.name().map(|n| n == selected_device.name).unwrap_or(false))
                     .ok_or_else(|| anyhow!("Output '{}' disappeared. Refresh devices and try again.", selected_device.name))?;
-                let supported = device.default_output_config().with_context(|| format!("Could not read format for {}", selected_device.name))?;
+                let supported = device.default_output_config()
+                    .with_context(|| format!("Could not read format for {}", selected_device.name))?;
                 if supported.sample_format() != SampleFormat::F32 {
                     return Err(anyhow!("'{}' does not expose 32-bit float output. Change its Windows playback format or choose another device.", selected_device.name));
                 }
                 let config = supported.config();
-                if config.sample_rate.0 != sample_rate {
-                    return Err(anyhow!("Sample-rate mismatch: input '{}' is {} Hz but output '{}' is {} Hz. Set both to a common format in Windows Sound > Properties > Advanced.", input_name, sample_rate, selected_device.name, config.sample_rate.0));
-                }
                 if config.channels == 0 { return Err(anyhow!("'{}' reports an invalid channel count.", selected_device.name)); }
+                let output_rate = config.sample_rate.0;
+                if input_rate != output_rate {
+                    rate_notes.push(format!("{}: {}→{} Hz", selected_device.name, input_rate, output_rate));
+                }
 
-                let (sender, receiver) = bounded::<Vec<f32>>(16);
+                let (sender, receiver) = bounded::<Vec<[f32; 2]>>(32);
                 senders.push(sender);
                 let gain = selected_device.volume_bits.clone();
                 let master = self.master_volume.clone();
                 let channels = config.channels as usize;
-                let mut pending = VecDeque::<f32>::new();
-                let delay_samples = sample_rate as usize * selected_device.manual_delay_ms.max(0) as usize / 1000 * 2;
-                pending.extend(std::iter::repeat(0.0).take(delay_samples));
+                let ratio = input_rate as f64 / output_rate as f64;
+                let mut pending = VecDeque::<[f32; 2]>::new();
+                let mut phase = 0.0f64;
+                let mut delay_remaining = output_rate as usize * selected_device.manual_delay_ms.max(0) as usize / 1000;
 
                 let stream = device.build_output_stream(&config,
                     move |output: &mut [f32], _| {
@@ -149,10 +154,33 @@ impl AudioEngine {
                         let device_volume = f32::from_bits(gain.load(Ordering::Relaxed)).clamp(0.0, 2.0);
                         let master_volume = f32::from_bits(master.load(Ordering::Relaxed)).clamp(0.0, 1.5);
                         let volume = device_volume * master_volume;
+
                         for frame in output.chunks_mut(channels) {
-                            let left = pending.pop_front().unwrap_or(0.0) * volume;
-                            let right = pending.pop_front().unwrap_or(0.0) * volume;
-                            if !frame.is_empty() { frame[0] = if channels == 1 { (left + right) * 0.5 } else { left }; }
+                            let (left, right) = if delay_remaining > 0 {
+                                delay_remaining -= 1;
+                                (0.0, 0.0)
+                            } else if pending.len() >= 2 {
+                                let a = pending[0];
+                                let b = pending[1];
+                                let frac = phase as f32;
+                                let sample = [
+                                    a[0] + (b[0] - a[0]) * frac,
+                                    a[1] + (b[1] - a[1]) * frac,
+                                ];
+                                phase += ratio;
+                                let consumed = phase.floor() as usize;
+                                for _ in 0..consumed.min(pending.len().saturating_sub(1)) {
+                                    pending.pop_front();
+                                }
+                                phase -= consumed as f64;
+                                (sample[0] * volume, sample[1] * volume)
+                            } else {
+                                (0.0, 0.0)
+                            };
+
+                            if !frame.is_empty() {
+                                frame[0] = if channels == 1 { (left + right) * 0.5 } else { left };
+                            }
                             if frame.len() > 1 { frame[1] = right; }
                             for sample in frame.iter_mut().skip(2) { *sample = 0.0; }
                         }
@@ -166,11 +194,11 @@ impl AudioEngine {
             let input_channels = input_config.channels as usize;
             let capture = capture_device.build_input_stream(&input_config,
                 move |input: &[f32], _| {
-                    let mut stereo = Vec::with_capacity(input.len() * 2 / input_channels.max(1));
+                    let mut stereo = Vec::with_capacity(input.len() / input_channels.max(1));
                     for frame in input.chunks(input_channels.max(1)) {
                         let left = frame.first().copied().unwrap_or(0.0);
                         let right = frame.get(1).copied().unwrap_or(left);
-                        stereo.push(left); stereo.push(right);
+                        stereo.push([left, right]);
                     }
                     for sender in &senders { let _ = sender.try_send(stereo.clone()); }
                 },
@@ -181,7 +209,11 @@ impl AudioEngine {
             self.output_streams = output_streams;
             self.capture_stream = Some(capture);
             self.status.running = true;
-            self.status.message = format!("Routing '{}' to {} output(s).", input_name, self.output_streams.len());
+            self.status.message = if rate_notes.is_empty() {
+                format!("Routing '{}' to {} output(s).", input_name, self.output_streams.len())
+            } else {
+                format!("Routing '{}' to {} output(s). Automatic sample-rate conversion: {}.", input_name, self.output_streams.len(), rate_notes.join(", "))
+            };
             Ok(())
         }
         #[cfg(not(windows))]
