@@ -13,7 +13,6 @@ pub struct MultiAudioApp {
 impl Default for MultiAudioApp {
     fn default() -> Self {
         let mut engine = AudioEngine::default();
-        // Show physical and virtual endpoints from the first launch.
         let error = engine.refresh_devices(true).err().map(|e| e.to_string());
         let inputs = engine.input_devices();
         let selected_input = inputs.iter()
@@ -27,6 +26,8 @@ impl Default for MultiAudioApp {
 
 impl eframe::App for MultiAudioApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.engine.set_master_volume(self.master_volume);
+
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("MultiAudio");
@@ -34,7 +35,7 @@ impl eframe::App for MultiAudioApp {
                 ui.label("Virtual audio mixer");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("↻ Refresh").clicked() {
-                        self.error = self.engine.refresh_devices(!self.hide_virtual_devices()).err().map(|e| e.to_string());
+                        self.error = self.engine.refresh_devices(self.show_virtual_devices).err().map(|e| e.to_string());
                         let inputs = self.engine.input_devices();
                         if !inputs.contains(&self.selected_input) {
                             self.selected_input = inputs.first().cloned().unwrap_or_default();
@@ -44,72 +45,72 @@ impl eframe::App for MultiAudioApp {
             });
         });
 
-        self.engine.set_master_volume(self.master_volume);
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("VIRTUAL INPUT");
             ui.horizontal(|ui| {
-                ui.label("Capture from:");
-                let inputs = self.engine.input_devices();
-                egui::ComboBox::from_id_source("audio_input_select")
-                    .width(300.0)
-                    .selected_text(if self.selected_input.is_empty() { "Select recording / virtual input..." } else { &self.selected_input })
-                    .show_ui(ui, |ui| {
-                        for name in &inputs {
-                            ui.selectable_value(&mut self.selected_input, name.clone(), name);
-                        }
-                    });
-            });
-            ui.label(egui::RichText::new("Choose any Windows recording endpoint: VB-CABLE, Voicemeeter virtual inputs/outputs, microphone or another available capture device.").small().weak());
-            ui.separator();
-
-            ui.group(|ui| {
-                ui.horizontal(|ui| {
-                    ui.heading("MASTER VOLUME");
-                    ui.label(format!("{:.0}%", self.master_volume * 100.0));
-                    if ui.button("Reset").clicked() { self.master_volume = 1.0; }
+                ui.vertical(|ui| {
+                    ui.heading("VIRTUAL INPUT");
+                    ui.label("Capture source");
+                    let inputs = self.engine.input_devices();
+                    egui::ComboBox::from_id_source("audio_input_select")
+                        .width(220.0)
+                        .selected_text(if self.selected_input.is_empty() { "Select input..." } else { &self.selected_input })
+                        .show_ui(ui, |ui| {
+                            for name in &inputs {
+                                ui.selectable_value(&mut self.selected_input, name.clone(), name);
+                            }
+                        });
+                    ui.label(egui::RichText::new("VB-CABLE / Voicemeeter / microphone").small().weak());
                 });
-                if ui.add(egui::Slider::new(&mut self.master_volume, 0.0..=1.5).show_value(false).text("Master")).changed() {
-                    self.engine.set_master_volume(self.master_volume);
-                }
-                ui.label(egui::RichText::new("Controls the overall level of every selected output.").small().weak());
+                ui.separator();
+                ui.vertical(|ui| {
+                    ui.heading("MASTER");
+                    ui.label(format!("{:.0}%", self.master_volume * 100.0));
+                    let response = ui.add_sized([36.0, 178.0],
+                        egui::Slider::new(&mut self.master_volume, 0.0..=1.5).vertical().show_value(false));
+                    if response.changed() { self.engine.set_master_volume(self.master_volume); }
+                    if ui.button("Reset").clicked() { self.master_volume = 1.0; }
+                    ui.label("All outputs");
+                });
             });
 
+            ui.separator();
             ui.horizontal(|ui| {
                 ui.heading("HARDWARE OUT");
-                ui.label(egui::RichText::new(format!("{} devices", self.engine.devices_mut().len())).weak());
-                let changed = ui.checkbox(&mut self.show_virtual_devices, "Show virtual devices").changed();
-                if changed {
+                ui.label(egui::RichText::new(format!("{} endpoints", self.engine.devices_mut().len())).weak());
+                ui.checkbox(&mut self.show_virtual_devices, "Show virtual");
+                if ui.button("Refresh list").clicked() {
                     self.error = self.engine.refresh_devices(self.show_virtual_devices).err().map(|e| e.to_string());
                 }
             });
 
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                for (index, device) in self.engine.devices_mut().iter_mut().enumerate() {
-                    ui.group(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.checkbox(&mut device.selected, "");
-                            ui.label(egui::RichText::new(format!("A{}", index + 1)).strong().color(egui::Color32::from_rgb(110, 190, 230)));
-                            ui.vertical(|ui| {
-                                ui.label(egui::RichText::new(&device.name).strong());
+            egui::ScrollArea::horizontal().auto_shrink([false, false]).show(ui, |ui| {
+                ui.horizontal_top(|ui| {
+                    for (index, device) in self.engine.devices_mut().iter_mut().enumerate() {
+                        ui.group(|ui| {
+                            ui.set_min_width(118.0);
+                            ui.set_max_width(150.0);
+                            ui.vertical_centered(|ui| {
+                                ui.checkbox(&mut device.selected, format!("A{}", index + 1));
+                                ui.add(egui::Label::new(egui::RichText::new(&device.name).strong()).wrap());
                                 ui.label(egui::RichText::new(&device.device_type).small().weak());
+                                if device.is_default {
+                                    ui.label(egui::RichText::new("DEFAULT").small().color(egui::Color32::LIGHT_GREEN));
+                                }
+                                ui.add_space(5.0);
+                                ui.label("VOLUME");
+                                let response = ui.add_sized([34.0, 170.0],
+                                    egui::Slider::new(&mut device.volume, 0.0..=2.0).vertical().show_value(false));
+                                if response.changed() {
+                                    device.volume_bits.store(device.volume.to_bits(), Ordering::Relaxed);
+                                }
+                                ui.label(format!("{:.0}%", device.volume * 100.0));
+                                ui.add_space(6.0);
+                                ui.label("Delay");
+                                ui.add(egui::Slider::new(&mut device.manual_delay_ms, 0..=1500).suffix("ms"));
                             });
-                            if device.is_default {
-                                ui.label(egui::RichText::new("DEFAULT").small().color(egui::Color32::LIGHT_GREEN));
-                            }
                         });
-                        ui.horizontal(|ui| {
-                            ui.label("Volume");
-                            if ui.add(egui::Slider::new(&mut device.volume, 0.0..=2.0).show_value(false)).changed() {
-                                device.volume_bits.store(device.volume.to_bits(), Ordering::Relaxed);
-                            }
-                            ui.label(format!("{:.0}%", device.volume * 100.0));
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label("Start delay");
-                            ui.add(egui::Slider::new(&mut device.manual_delay_ms, 0..=1500).suffix(" ms"));
-                        });
-                    });
-                }
+                    }
+                });
             });
 
             ui.separator();
@@ -122,17 +123,12 @@ impl eframe::App for MultiAudioApp {
                     self.error = None;
                 }
                 ui.label(if self.engine.status().running { "● LIVE" } else { "○ STOPPED" });
+                ui.label(&self.engine.status().message);
             });
-            ui.label(&self.engine.status().message);
             if let Some(error) = &self.error {
                 ui.colored_label(egui::Color32::LIGHT_RED, error);
             }
-            ui.add_space(4.0);
-            ui.label(egui::RichText::new("All detected playback endpoints, including Voicemeeter and VB-CABLE, can be selected as outputs. Choose the recording endpoint above as the source. Audio endpoints currently need compatible 32-bit float formats and matching sample rates; adaptive clock-drift correction and automatic latency calibration are not implemented yet.").small().weak());
+            ui.label(egui::RichText::new("Voicemeeter-style vertical faders: master controls all outputs; each A-channel has independent volume. Windows media-key / system-volume-popup integration is a separate Windows Core Audio task and is not connected yet.").small().weak());
         });
     }
-}
-
-impl MultiAudioApp {
-    fn hide_virtual_devices(&self) -> bool { !self.show_virtual_devices }
 }
