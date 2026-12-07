@@ -25,7 +25,8 @@ impl Default for MultiAudioApp {
 }
 
 impl eframe::App for MultiAudioApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
         self.engine.set_master_volume(self.master_volume);
 
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
