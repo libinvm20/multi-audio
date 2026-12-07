@@ -178,7 +178,7 @@ impl AudioEngine {
                                 } else {
                                     (0.0, 0.0)
                                 }
-                            }
+                            };
 
                             if !frame.is_empty() {
                                 frame[0] = if channels == 1 { (left + right) * 0.5 } else { left };
