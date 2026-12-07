@@ -2,7 +2,7 @@
 name = "multi-audio"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.95"
 description = "Windows system audio multi-output router"
 license = "MIT"
 
