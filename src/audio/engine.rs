@@ -39,7 +39,7 @@ impl AudioEngine {
         #[cfg(windows)]
         {
             return cpal::default_host().input_devices().map(|items| {
-                items.filter_map(|d| d.name().ok()).collect()
+                items.filter_map(|d| d.description().ok().map(|desc| desc.name().to_owned())).collect()
             }).unwrap_or_default();
         }
         #[cfg(not(windows))]
@@ -60,7 +60,7 @@ impl AudioEngine {
             let default_name = host.default_output_device().and_then(|d| d.name().ok());
             let mut found = Vec::new();
             for (index, device) in host.output_devices()?.enumerate() {
-                let name = device.name().unwrap_or_else(|_| "Unknown Windows output".into());
+                let name = device.description().map(|desc| desc.name().to_owned()).unwrap_or_else(|_| "Unknown Windows output".into());
                 if !show_virtual && Self::is_virtual_endpoint(&name) { continue; }
                 let id = format!("{index}:{name}");
                 let lower = name.to_lowercase();
@@ -105,7 +105,7 @@ impl AudioEngine {
             let host = cpal::default_host();
             let capture_device = host.input_devices()
                 .context("Could not enumerate Windows recording devices")?
-                .find(|d| d.name().map(|n| n == input_name).unwrap_or(false))
+                .find(|d| d.description().map(|desc| desc.name() == input_name).unwrap_or(false))
                 .ok_or_else(|| anyhow!("Input device '{}' was not found. Refresh devices and select it again.", input_name))?;
 
             let input_supported = capture_device.default_input_config()
@@ -124,7 +124,7 @@ impl AudioEngine {
             let mut rate_notes = Vec::new();
 
             for selected_device in selected {
-                let device = host.output_devices()?.find(|d| d.name().map(|n| n == selected_device.name).unwrap_or(false))
+                let device = host.output_devices()?.find(|d| d.description().map(|desc| desc.name() == selected_device.name).unwrap_or(false))
                     .ok_or_else(|| anyhow!("Output '{}' disappeared. Refresh devices and try again.", selected_device.name))?;
                 let supported = device.default_output_config()
                     .with_context(|| format!("Could not read format for {}", selected_device.name))?;
@@ -148,7 +148,7 @@ impl AudioEngine {
                 let mut phase = 0.0f64;
                 let mut delay_remaining = output_rate as usize * selected_device.manual_delay_ms.max(0) as usize / 1000;
 
-                let stream = device.build_output_stream(&config,
+                let stream = device.build_output_stream(config,
                     move |output: &mut [f32], _| {
                         while let Ok(block) = receiver.try_recv() { pending.extend(block); }
                         let device_volume = f32::from_bits(gain.load(Ordering::Relaxed)).clamp(0.0, 2.0);
@@ -194,7 +194,7 @@ impl AudioEngine {
             }
 
             let input_channels = input_config.channels as usize;
-            let capture = capture_device.build_input_stream(&input_config,
+            let capture = capture_device.build_input_stream(input_config,
                 move |input: &[f32], _| {
                     let mut stereo = Vec::with_capacity(input.len() / input_channels.max(1));
                     for frame in input.chunks(input_channels.max(1)) {
