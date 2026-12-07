@@ -7,6 +7,7 @@ pub struct MultiAudioApp {
     error: Option<String>,
     show_virtual_devices: bool,
     selected_input: String,
+    master_volume: f32,
 }
 
 impl Default for MultiAudioApp {
@@ -20,7 +21,7 @@ impl Default for MultiAudioApp {
             .or_else(|| inputs.iter().find(|name| name.to_lowercase().contains("voicemeeter")))
             .or_else(|| inputs.first())
             .cloned().unwrap_or_default();
-        Self { engine, error, show_virtual_devices: true, selected_input }
+        Self { engine, error, show_virtual_devices: true, selected_input, master_volume: 1.0 }
     }
 }
 
@@ -60,6 +61,18 @@ impl eframe::App for MultiAudioApp {
             ui.label(egui::RichText::new("Choose any Windows recording endpoint: VB-CABLE, Voicemeeter virtual inputs/outputs, microphone or another available capture device.").small().weak());
             ui.separator();
 
+            ui.group(|ui| {
+                ui.horizontal(|ui| {
+                    ui.heading("MASTER VOLUME");
+                    ui.label(format!("{:.0}%", self.master_volume * 100.0));
+                    if ui.button("Reset").clicked() { self.master_volume = 1.0; }
+                });
+                if ui.add(egui::Slider::new(&mut self.master_volume, 0.0..=1.5).show_value(false).text("Master")).changed() {
+                    self.engine.set_master_volume(self.master_volume);
+                }
+                ui.label(egui::RichText::new("Controls the overall level of every selected output.").small().weak());
+            });
+
             ui.horizontal(|ui| {
                 ui.heading("HARDWARE OUT");
                 ui.label(egui::RichText::new(format!("{} devices", self.engine.devices_mut().len())).weak());
@@ -84,10 +97,11 @@ impl eframe::App for MultiAudioApp {
                             }
                         });
                         ui.horizontal(|ui| {
-                            ui.label("Gain");
-                            if ui.add(egui::Slider::new(&mut device.volume, 0.0..=2.0).text("x").show_value(true)).changed() {
+                            ui.label("Volume");
+                            if ui.add(egui::Slider::new(&mut device.volume, 0.0..=2.0).show_value(false)).changed() {
                                 device.volume_bits.store(device.volume.to_bits(), Ordering::Relaxed);
                             }
+                            ui.label(format!("{:.0}%", device.volume * 100.0));
                         });
                         ui.horizontal(|ui| {
                             ui.label("Start delay");
