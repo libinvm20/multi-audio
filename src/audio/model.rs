@@ -6,6 +6,7 @@ pub struct AudioDevice {
     pub selected: bool,
     pub volume: f32,
     pub manual_delay_ms: i32,
+    pub device_type: String,
 }
 
 #[derive(Clone, Debug, Default)]

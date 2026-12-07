@@ -1,19 +1,22 @@
 # MultiAudio
 
-Rust-based Windows 10/11 desktop application scaffold for routing the Windows system mix to multiple audio output devices.
+Rust-based Windows 10/11 desktop application for choosing multiple Windows playback devices.
+
+## Device selection
+
+The picker enumerates all active Windows output/render endpoints, not only Bluetooth. Depending on the hardware and drivers, it includes built-in speakers, AUX/line-out, headphones, USB DACs, HDMI/DisplayPort monitors, Bluetooth speakers/headsets, docks and virtual playback endpoints. Only active devices that Windows exposes as render endpoints can be listed.
 
 ## Current status
 
-The Rust GUI and output-device enumeration are implemented. System-wide audio routing and true synchronization are not yet implemented. The Start action intentionally reports this limitation rather than pretending that simultaneous playback calls provide synchronization.
+The Rust GUI and output-device enumeration are implemented. Live system-wide routing and synchronized playback are not yet implemented. The Start action intentionally reports this limitation instead of pretending that simultaneous playback calls are synchronized.
 
-Required next audio-engine stages:
-
+Remaining audio-engine work:
 - WASAPI loopback capture of the Windows shared audio mix.
-- One WASAPI render client and bounded PCM queue per selected endpoint.
-- A common timestamped playback timeline.
-- IAudioClock position tracking and adaptive drift correction.
+- A WASAPI render client and bounded PCM queue per selected endpoint.
+- One timestamped timeline shared by all output streams.
+- IAudioClock playback-position tracking and adaptive drift correction.
 - Per-device latency calibration. Driver-reported latency is not an acoustic measurement.
-- Device removal/reconnect recovery and independent volume.
+- Device removal/reconnect handling and independent gain controls.
 
 ## Build on Windows
 
@@ -26,4 +29,4 @@ cargo run
 cargo build --release
 ```
 
-Every push to main runs a Windows x64 build and uploads MultiAudio.exe as an Actions artifact. Pushing a version tag such as v0.1.0 publishes a GitHub Release.
+Every push to main runs a Windows x64 build and uploads `MultiAudio.exe` as a GitHub Actions artifact. Version tags beginning with `v` trigger a GitHub Release.
