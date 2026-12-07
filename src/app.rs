@@ -44,6 +44,7 @@ impl eframe::App for MultiAudioApp {
             });
         });
 
+        self.engine.set_master_volume(self.master_volume);
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading("VIRTUAL INPUT");
             ui.horizontal(|ui| {
