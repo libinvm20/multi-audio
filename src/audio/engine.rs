@@ -179,10 +179,6 @@ impl AudioEngine {
                                     (0.0, 0.0)
                                 }
                             }
-                            /* else branch handled above */
-                            if false {
-                                (0.0, 0.0)
-                            } else { unreachable!() };
 
                             if !frame.is_empty() {
                                 frame[0] = if channels == 1 { (left + right) * 0.5 } else { left };
