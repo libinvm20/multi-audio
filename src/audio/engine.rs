@@ -159,24 +159,30 @@ impl AudioEngine {
                             let (left, right) = if delay_remaining > 0 {
                                 delay_remaining -= 1;
                                 (0.0, 0.0)
-                            } else if pending.len() >= 2 {
-                                let a = pending[0];
-                                let b = pending[1];
-                                let frac = phase as f32;
-                                let sample = [
-                                    a[0] + (b[0] - a[0]) * frac,
-                                    a[1] + (b[1] - a[1]) * frac,
-                                ];
-                                phase += ratio;
-                                let consumed = phase.floor() as usize;
-                                for _ in 0..consumed.min(pending.len().saturating_sub(1)) {
-                                    pending.pop_front();
-                                }
-                                phase -= consumed as f64;
-                                (sample[0] * volume, sample[1] * volume)
                             } else {
+                                let source_index = phase.floor() as usize;
+                                if pending.len() > source_index + 1 {
+                                    let a = pending[source_index];
+                                    let b = pending[source_index + 1];
+                                    let frac = (phase - source_index as f64) as f32;
+                                    let sample = [
+                                        a[0] + (b[0] - a[0]) * frac,
+                                        a[1] + (b[1] - a[1]) * frac,
+                                    ];
+                                    phase += ratio;
+                                    let consumed = phase.floor() as usize;
+                                    let removable = consumed.min(pending.len().saturating_sub(1));
+                                    for _ in 0..removable { pending.pop_front(); }
+                                    phase -= removable as f64;
+                                    (sample[0] * volume, sample[1] * volume)
+                                } else {
+                                    (0.0, 0.0)
+                                }
+                            }
+                            /* else branch handled above */
+                            if false {
                                 (0.0, 0.0)
-                            };
+                            } else { unreachable!() };
 
                             if !frame.is_empty() {
                                 frame[0] = if channels == 1 { (left + right) * 0.5 } else { left };
