@@ -4,7 +4,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream};
 use crossbeam_channel::{bounded, Sender};
 use std::collections::VecDeque;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 
 #[derive(Default)]
 pub struct AudioEngine {
@@ -12,11 +13,16 @@ pub struct AudioEngine {
     devices: Vec<AudioDevice>,
     capture_stream: Option<Stream>,
     output_streams: Vec<Stream>,
+    master_volume: Arc<AtomicU32>,
 }
 
 impl AudioEngine {
     pub fn status(&self) -> &AudioStatus { &self.status }
     pub fn devices_mut(&mut self) -> &mut [AudioDevice] { &mut self.devices }
+
+    pub fn set_master_volume(&self, volume: f32) {
+        self.master_volume.store(volume.clamp(0.0, 1.5).to_bits(), Ordering::Relaxed);
+    }
 
     pub fn input_devices(&self) -> Vec<String> {
         #[cfg(windows)]
@@ -120,6 +126,7 @@ impl AudioEngine {
                 let (sender, receiver) = bounded::<Vec<f32>>(16);
                 senders.push(sender);
                 let gain = selected_device.volume_bits.clone();
+                let master = self.master_volume.clone();
                 let channels = config.channels as usize;
                 let mut pending = VecDeque::<f32>::new();
                 let delay_samples = sample_rate as usize * selected_device.manual_delay_ms.max(0) as usize / 1000 * 2;
@@ -128,7 +135,9 @@ impl AudioEngine {
                 let stream = device.build_output_stream(&config,
                     move |output: &mut [f32], _| {
                         while let Ok(block) = receiver.try_recv() { pending.extend(block); }
-                        let volume = f32::from_bits(gain.load(Ordering::Relaxed)).clamp(0.0, 2.0);
+                        let device_volume = f32::from_bits(gain.load(Ordering::Relaxed)).clamp(0.0, 2.0);
+                        let master_volume = f32::from_bits(master.load(Ordering::Relaxed)).clamp(0.0, 1.5);
+                        let volume = device_volume * master_volume;
                         for frame in output.chunks_mut(channels) {
                             let left = pending.pop_front().unwrap_or(0.0) * volume;
                             let right = pending.pop_front().unwrap_or(0.0) * volume;
